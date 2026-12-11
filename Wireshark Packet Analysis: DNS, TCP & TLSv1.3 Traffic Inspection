@@ -1,0 +1,32 @@
+Date: 2026-12-11 | Platform: Own Lab | Time spent: 1 hour[cite: 4]
+
+## Objective
+Capture and analyze live Wi-Fi network traffic in Wireshark to trace the end-to-end lifecycle of a web request from DNS resolution through the TCP three-way handshake and TLSv1.3 encryption[cite: 1, 2, 3, 4].
+
+## Approach
+1. **Live Traffic Capture:** Captured 6,883 packets on the active Wi-Fi interface using Wireshark[cite: 2, 3].
+
+
+2. **DNS Filtering (`dns`):** Filtered for DNS packets (56 packets displayed) to identify domain queries and resolved IPv4 addresses[cite: 1].
+   ![DNS Resolution](https://res.cloudinary.com/dtz0urit6/image/upload/q_auto:best,f_jpg/cloudinary-tools-uploads/zvsgaosqlavs0p2lllra)
+
+
+3. **IP & TCP Filtering (`ip.addr == 160.119.82.51`):** Isolated traffic to the resolved destination IP (202 packets displayed) to inspect the IPv4 header and TCP three-way handshake[cite: 2].
+   ![TCP Handshake](https://res.cloudinary.com/dtz0urit6/image/upload/q_auto:best,f_jpg/cloudinary-tools-uploads/dnf8q9uq8stttcwuhuf8)
+
+
+4. **TLS Filtering (`tls and ip.addr == 160.119.82.51`):** Narrowed down to encrypted session traffic (29 packets displayed) to inspect the TLSv1.3 handshake and Server Name Indication (SNI)[cite: 3].
+   ![TLS Handshake](https://res.cloudinary.com/dtz0urit6/image/upload/q_auto:best,f_jpg/cloudinary-tools-uploads/aub92cwoiogpejm6ii4j)
+
+## Findings
+* **DNS Resolution:** The client (`192.168.1.181`) queried the local resolver (`192.168.1.1`) over UDP port 53 for `v1.dstv.com` (Transaction ID `0xafdd`) and received five `A` records (`160.119.82.50`–`55`), selecting `160.119.82.51`[cite: 1].
+* **TCP Handshake & IPv4 Details:** The client established a session from ephemeral port `57158` to port `443` via `[SYN]`, `[SYN, ACK]`, and `[ACK]`, exhibiting a standard 20-byte IPv4 header, `Don't Fragment` flag (`0x02`), and a default Windows TTL of `128`[cite: 2].
+* **TLSv1.3 Encryption & Metadata Leakage:** While all subsequent **Application Data** payloads were fully encrypted, the initial `TLSv1.3` **Client Hello** (Frame 6661) exposed the target domain (`SNI=v1.dstv.com`) in plaintext[cite: 3]. This matters because passive network observers can still determine which domains a user visits even when HTTPS is enforced.
+
+## What I Learned
+* **End-to-End Connection Flow:** How a single web request relies on layered protocols working sequentially—UDP/DNS for name resolution, TCP for reliable connection state, and TLS for confidentiality[cite: 1, 2, 3].
+* **Encrypted Traffic Metadata:** Even with modern `TLSv1.3` encryption hiding payload contents, unencrypted metadata like DNS queries, destination IP addresses, and the TLS SNI field remain visible on the wire[cite: 1, 3].
+* **Wireshark Display Filters:** How to pivot efficiently from broad protocol filters (`dns`) to targeted host and session filters (`tls and ip.addr == 160.119.82.51`) to isolate specific conversations out of thousands of captured packets[cite: 1, 3].
+
+## Defensive Takeaway
+Because traditional DNS queries and TLS SNI fields transmit target domain names in plaintext[cite: 1, 3], organizations can monitor DNS logs and TLS SNI traffic via Network Intrusion Detection Systems (NIDS) or firewalls to detect command-and-control (C2) callbacks and policy violations without needing full SSL/TLS decryption. Conversely, to prevent unauthorized eavesdropping on corporate endpoints, organizations should enforce **DNS over HTTPS (DoH)** or **DNS over TLS (DoT)** alongside **Encrypted Client Hello (ECH)** where supported.
